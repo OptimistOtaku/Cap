@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 3
+          fetch-depth: 16
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.95.0
       - uses: actions/setup-python@v5
@@ -23,6 +23,7 @@ jobs:
           python-version: '3.12'
       - name: Native libraries and GPUI
         run: |
+          git cat-file -e ab926cd3fcdbfd83e6f52e276f8e8ff03cf9153c^{commit}
           python -m pip install av
           node scripts/setup.js
           node scripts/sync-desktop-versions.mjs
@@ -38,7 +39,7 @@ jobs:
             cargo +1.95.0 build --manifest-path apps/desktop-gpui/Cargo.toml --locked --target "$TARGET" --bin cap-gpui
             cp "$bin/cap-gpui" "$bin/cap-gpui-$side"
           done
-          ! cmp -s "$bin/cap-gpui-head" "$bin/cap-gpui-base"
+          if cmp -s "$bin/cap-gpui-head" "$bin/cap-gpui-base"; then exit 1; fi
           for fw in "$bin/Frameworks" "$bin/../Frameworks"; do
             mkdir -p "$fw"
             ln -sfn "$PWD/target/Frameworks/Spacedrive.framework" "$fw/Spacedrive.framework"

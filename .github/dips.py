@@ -3,7 +3,7 @@ from pathlib import Path
 import av
 binary=Path("apps/desktop-gpui/target",os.environ["TARGET"],"debug").resolve()
 source=Path("apps/web/public/illustrations/homepage-animation.mp4").resolve()
-def run(side):
+def run(side,fade):
     with tempfile.TemporaryDirectory() as temp:
         root=Path(temp)
         project=root/"recordings"/"Fade.cap"
@@ -19,6 +19,7 @@ def run(side):
             clips.append(dict(recordingSegment=i,start=3*i,end=3*i+2,timescale=1))
         (project/"recording-meta.json").write_text(json.dumps(dict(pretty_name="Fade",segments=segments,status=dict(status="Complete"))))
         timeline=dict(segments=clips,zoomSegments=[],transitions=[dict(segmentIndex=i+1,type="fade-through-"+color,duration=1) for i,color in enumerate(["black","white"])])
+        if not fade: timeline["transitions"]=[]
         (project/"project-config.json").write_text(json.dumps(dict(timeline=timeline)))
         for folder in ["logs","data","updates"]:
             (root/folder).mkdir()
@@ -49,15 +50,16 @@ def run(side):
                     rate=float(stream.average_rate)
                     frames=list((f.pts,float(f.time)) for f in media.decode(video=0))
                     print(side,stream.codec_context.width,stream.codec_context.height,rate,len(frames))
-                    assert abs(len(frames)/rate-4)<.1
+                    assert abs(len(frames)/rate-(4 if fade else 6))<.1
                 return [*map(float,stats[-1]),round(now-start,3)]
             finally:
                 if proc.poll() is None:proc.terminate()
                 proc.wait(timeout=20)
-results={"head":[],"base":[]}
-for side in ["base","head","head","base","base","head","head","base"]:
-    results[side].append(run(side))
-    print("RUN",side,results[side][-1])
-print("RESULTS",results)
-for side,rows in results.items():print("MEDIAN",side,list(map(statistics.median,zip(*rows))))
+for fade in [True,False]:
+    results={"head":[],"base":[]}
+    for side in ["base","head","head","base","base","head","head","base"]:
+        results[side].append(run(side,fade))
+        print("RUN",fade,side,results[side][-1])
+    print("RESULTS",fade,results)
+    for side,rows in results.items():print("MEDIAN",fade,side,list(map(statistics.median,zip(*rows))))
 
