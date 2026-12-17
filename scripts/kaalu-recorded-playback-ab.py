@@ -20,7 +20,8 @@ viewport = re.compile(r"latency-bench: viewport (.*)$", re.M)
 keys = ("first_ms", "paint_fps", "source_skips", "out_of_order", "gaps_over_25ms",
         "replaced_before_paint", "pump_dropped")
 results = []
-for i in range(5):
+# Warm the window server and shader caches with both builds before timed pairs.
+for i in range(-1, 5):
     order = ("base", "head") if i % 2 == 0 else ("head", "base")
     for side in order:
         with tempfile.TemporaryDirectory(prefix="cap-ab-") as tmp:
@@ -52,13 +53,16 @@ for i in range(5):
                 raise SystemExit(f"Unusable run: {side}, pair {i+1}, exit={rc}; see log.")
             row = dict(zip(keys, [float(x) for x in match.groups()], strict=True))
             row.update(pair=i+1, build=side, viewport=screen[1])
+            if i < 0:
+                print(f"Warm-up ({side}, not counted): {screen[1]}", flush=True)
+                continue
             results.append(row)
             (out / "runs.json").write_text(json.dumps(results, indent=2) + "\n")
             print(f"{i+1} {side}: {match[0]}", flush=True)
 if len({r["viewport"] for r in results}) != 1:
     raise SystemExit("Window geometry/fixture mismatch; do not compare.")
 lines = ["## Real project playback, same macOS VM",
-         "", "Five interleaved pairs; each side uses a fresh copy of Cap’s pinned recorded fixture.",
+         "", "Five interleaved measured pairs after one uncounted warm-up per build. Each run uses a fresh copy of Cap’s pinned recording.",
          "Values are GPUI paint submissions, not physical display flips. Audio muted.",
          "", "| Metric | Base median | Patch median | Patch better (pairs) |",
          "|---|---:|---:|---:|"]

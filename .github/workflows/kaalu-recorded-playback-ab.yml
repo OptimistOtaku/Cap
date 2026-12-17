@@ -8,7 +8,7 @@ jobs:
   replay:
     name: Real GPUI playback / macOS 15
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
       TARGET: aarch64-apple-darwin
       RUST_TARGET_TRIPLE: aarch64-apple-darwin
