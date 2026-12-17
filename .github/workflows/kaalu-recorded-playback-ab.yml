@@ -1,0 +1,80 @@
+name: Cap recorded-project playback A/B
+on:
+  push:
+    branches: [kaalu/recorded-playback-ab]
+permissions:
+  contents: read
+jobs:
+  replay:
+    name: Real GPUI playback / macOS 15
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      TARGET: aarch64-apple-darwin
+      RUST_TARGET_TRIPLE: aarch64-apple-darwin
+      CAP_HEAD: 626cd37e121ac366a2819bf87f0342baa6fbc666
+      CAP_BASE: f23d7b34a7e2a1a0b3e613d4b195cf9fb19cc090
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: CapSoftware/cap-performance-fixtures
+          ref: 75c8ed2ed92da26685c3b3590644b54c2460e55e
+          path: recorded-fixtures
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.95.0
+        with:
+          targets: aarch64-apple-darwin
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Pin source and prepare native app dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp scripts/kaalu-recorded-playback-ab.py "$RUNNER_TEMP/run-ab.py"
+          git checkout --detach "$CAP_HEAD"
+          test "$(git rev-parse HEAD^)" = "$CAP_BASE"
+          test "$(git diff --name-only "$CAP_BASE" "$CAP_HEAD")" = crates/editor/src/playback.rs
+          git -C recorded-fixtures rev-parse HEAD
+          sw_vers
+          uname -m
+          system_profiler SPDisplaysDataType
+          node scripts/setup.js
+          node scripts/sync-desktop-versions.mjs
+          ./scripts/prepare-gpui-dependency.sh
+      - name: Build the baseline and patch with the same dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/apps/desktop-gpui/target/$TARGET/release"
+          build() {
+            cargo +1.95.0 build --release --manifest-path apps/desktop-gpui/Cargo.toml --locked --target "$TARGET" --bin cap-gpui
+            cp "$out/cap-gpui" "$out/cap-gpui-$1"
+          }
+          git show "$CAP_BASE:crates/editor/src/playback.rs" > crates/editor/src/playback.rs
+          build base
+          git restore --source "$CAP_HEAD" -- crates/editor/src/playback.rs
+          cmp crates/editor/src/playback.rs <(git show "$CAP_HEAD:crates/editor/src/playback.rs")
+          build head
+          ! cmp -s "$out/cap-gpui-base" "$out/cap-gpui-head"
+          for path in "$out/Frameworks" "$(dirname "$out")/Frameworks"; do
+            mkdir -p "$path"
+            ln -sfn "$GITHUB_WORKSPACE/target/Frameworks/Spacedrive.framework" "$path/Spacedrive.framework"
+          done
+      - name: Measure real recorded desktop playback
+        shell: bash
+        run: |
+          out="$GITHUB_WORKSPACE/apps/desktop-gpui/target/$TARGET/release"
+          caffeinate -di python3 "$RUNNER_TEMP/run-ab.py" "$out" "$GITHUB_WORKSPACE/recorded-fixtures/reference-recording.cap" "$RUNNER_TEMP/recorded-ab"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: recorded-playback-ab-macos
+          path: ${{ runner.temp }}/recorded-ab
+          if-no-files-found: ignore
